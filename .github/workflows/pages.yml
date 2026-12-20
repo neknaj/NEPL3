@@ -37,7 +37,7 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -51,7 +51,7 @@ jobs:
           IDENTITY=$(python tools/site/checked_artifact.py dist/checked "$SOURCE_COMMIT")
           echo "MANIFEST_SHA256=$IDENTITY" >> "$GITHUB_ENV"
       - name: Package checked file bytes using the official Pages transport
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
         with:
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist/checked/site
