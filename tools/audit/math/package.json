@@ -4,6 +4,6 @@
   "type": "module",
   "dependencies": {
     "katex": "0.18.7",
-    "parse5": "8.0.0"
+    "parse5": "8.1.1"
   }
 }
