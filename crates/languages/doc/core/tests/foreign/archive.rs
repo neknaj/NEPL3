@@ -1321,7 +1321,9 @@ fn legacy_resolver_retains_usage_and_commits_current_schema() -> Result<(), Stri
         (21, 17, 453, 256, 0, 0)
     );
     #[cfg(target_has_atomic = "ptr")]
-    assert_eq!(u.work, 35_591 + 1 + 42 + 80);
+    // Two requests and 141 visits test the kind set. Of these visits, 99
+    // skip both a two-step search and a terminal probe.
+    assert_eq!(u.work, 35_591 + 1 + 42 + 80 + 2 + 141 - 99 * 3);
     #[cfg(all(target_pointer_width = "64", target_has_atomic = "ptr"))]
     assert_eq!(u.allocation_units, 27254);
     // Adding the explicit Sentence slot changes the Doc descriptor digest.

@@ -17,7 +17,43 @@ struct State {
     digest: Option<Digest>,
 }
 
+/// A call-local membership filter. The bits never enter the encoded data.
+/// Equal references have the same variant throughout this immutable traversal.
+#[derive(Default)]
+struct RequestedKinds(u16);
+
+impl RequestedKinds {
+    fn bit(value: &NdfValue) -> u16 {
+        match value {
+            NdfValue::Unit => 1,
+            NdfValue::Bool(_) => 1 << 1,
+            NdfValue::U64(_) => 1 << 2,
+            NdfValue::Integer(_) => 1 << 3,
+            NdfValue::Rational(_) => 1 << 4,
+            NdfValue::Text(_) => 1 << 5,
+            NdfValue::Bytes(_) => 1 << 6,
+            NdfValue::List(_) => 1 << 7,
+            NdfValue::None => 1 << 8,
+            NdfValue::Some(_) => 1 << 9,
+            NdfValue::Record(_) => 1 << 10,
+            NdfValue::Variant(_) => 1 << 11,
+        }
+    }
+
+    fn include(&mut self, value: &NdfValue, b: &mut Budget) -> Result<(), WireError> {
+        b.charge(Resource::Work, 1)?;
+        self.0 |= Self::bit(value);
+        Ok(())
+    }
+
+    fn may_contain(&self, value: &NdfValue, b: &mut Budget) -> Result<bool, WireError> {
+        b.charge(Resource::Work, 1)?;
+        Ok(self.0 & Self::bit(value) != 0)
+    }
+}
+
 struct Batch<'a, 'v> {
+    kinds: Option<RequestedKinds>,
     inputs: &'a [CanonicalDigestInput<'v>],
     // Addresses identify live immutable references only within this call.
     // They never enter CBOR, hashes, schema data, or persistent cache state.
@@ -57,6 +93,13 @@ fn bound(index: &[(usize, usize)], address: usize, b: &mut Budget) -> Result<usi
 
 impl Sink for Batch<'_, '_> {
     fn enter(&mut self, value: &NdfValue, b: &mut Budget) -> Result<bool, WireError> {
+        // A missing kind excludes this node from the request index only.
+        // Its bytes still feed enclosing scopes, and emit visits all children.
+        if let Some(kinds) = &self.kinds
+            && !kinds.may_contain(value, b)?
+        {
+            return Ok(false);
+        }
         let address = core::ptr::from_ref(value).addr();
         let start = bound(&self.index, address, b)?;
         let mut count = 0;
@@ -130,6 +173,7 @@ pub(crate) fn digests(
     b.poll()?;
     let count = inputs.len();
     let mut batch = Batch {
+        kinds: (count > 1).then(RequestedKinds::default),
         inputs,
         index: storage(count, b)?,
         states: storage(count, b)?,
@@ -140,6 +184,9 @@ pub(crate) fn digests(
     for (request, input) in inputs.iter().enumerate() {
         b.charge(Resource::Work, 1)?;
         b.charge(Resource::OutputBytes, 32)?;
+        if let Some(kinds) = &mut batch.kinds {
+            kinds.include(input.value, b)?;
+        }
         let address = core::ptr::from_ref(input.value).addr();
         let position = bound(&batch.index, address, b)?;
         // An insertion can shift every existing slot. Precharge that bound,

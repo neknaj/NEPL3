@@ -270,6 +270,8 @@ fn enter_fixture(
     // Lower-bound insertion places later duplicate requests first.
     index.sort_unstable_by_key(|&(address, request)| (address, usize::MAX - request));
     let mut batch = Batch {
+        // Isolate the lower-bound and terminal-probe accounting.
+        kinds: None,
         inputs: &inputs,
         index,
         states: (0..inputs.len())
@@ -338,4 +340,112 @@ fn duplicate_runs_and_completed_matches_charge_the_terminal_probe() {
     // already-completed match instead of restarting its hash or looping.
     assert_eq!(enter_fixture(&[3, 3, 3, 3], 3, 8, true).0, Ok(false));
     assert_eq!(enter_fixture(&[3, 3, 3, 3], 3, 13, false).0, Ok(true));
+}
+
+#[test]
+fn mixed_kinds_keep_descendants_and_enclosing_bytes() -> Result<(), WireError> {
+    let root = NdfValue::List(vec![
+        NdfValue::Unit,
+        NdfValue::List(vec![NdfValue::Bool(true), NdfValue::None]),
+    ]);
+    let NdfValue::List(children) = &root else {
+        return Err(WireError::InvalidType);
+    };
+    let NdfValue::List(nested) = &children[1] else {
+        return Err(WireError::InvalidType);
+    };
+    let inputs = [
+        CanonicalDigestInput {
+            domain: b"outer",
+            value: &root,
+        },
+        CanonicalDigestInput {
+            domain: b"child",
+            value: &nested[0],
+        },
+        CanonicalDigestInput {
+            domain: b"duplicate",
+            value: &nested[0],
+        },
+        CanonicalDigestInput {
+            domain: b"equal",
+            value: &NdfValue::Bool(true),
+        },
+    ];
+    let expected = inputs
+        .iter()
+        .map(|input| digests(core::slice::from_ref(input), &mut budget()).map(|v| v[0]))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut full = budget();
+    assert_eq!(digests(&inputs, &mut full)?, expected);
+    assert_eq!(full.usage().nodes, 6);
+    for work in 0..=full.usage().work {
+        let mut limits = full.limits();
+        limits.work = work;
+        let mut trial = Budget::new(limits);
+        let result = digests(&inputs, &mut trial);
+        if work == full.usage().work {
+            assert_eq!(result?, expected);
+            assert_eq!(trial.usage(), full.usage());
+        } else {
+            assert_eq!(result, Err(WireError::Stopped(StopReason::WorkLimit)));
+            assert_eq!(trial.poll(), Err(StopReason::WorkLimit));
+            assert!(trial.usage().work <= work);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn kind_filter_charges_before_access_and_skips_only_unrequested_nodes() -> Result<(), WireError> {
+    let mut kinds = RequestedKinds::default();
+    let mut limits = budget().limits();
+    limits.work = 3;
+    let mut b = Budget::new(limits);
+    kinds.include(&NdfValue::List(vec![]), &mut b)?;
+    assert!(kinds.may_contain(&NdfValue::List(vec![NdfValue::None]), &mut b)?);
+    assert!(!kinds.may_contain(&NdfValue::Unit, &mut b)?);
+    assert_eq!(
+        kinds.include(&NdfValue::Unit, &mut b),
+        Err(WireError::Stopped(StopReason::WorkLimit))
+    );
+    assert!(!kinds.may_contain(&NdfValue::Unit, &mut budget())?);
+    assert_eq!(b.poll(), Err(StopReason::WorkLimit));
+    Ok(())
+}
+
+#[test]
+fn unrequested_container_still_visits_a_requested_child() -> Result<(), WireError> {
+    let root = NdfValue::List(vec![NdfValue::Some(alloc::boxed::Box::new(
+        NdfValue::Bool(true),
+    ))]);
+    let NdfValue::List(values) = &root else {
+        return Err(WireError::InvalidType);
+    };
+    let NdfValue::Some(child) = &values[0] else {
+        return Err(WireError::InvalidType);
+    };
+    let inputs = [
+        CanonicalDigestInput {
+            domain: b"",
+            value: &root,
+        },
+        CanonicalDigestInput {
+            domain: b"",
+            value: child,
+        },
+    ];
+    let outer = Digest::domain(b"", &[0x82, 7, 0x81, 0x82, 9, 0x82, 1, 0xf5]);
+    let inner = Digest::domain(b"", &[0x82, 1, 0xf5]);
+    let mut single = budget();
+    assert_eq!(digests(&inputs[..1], &mut single)?, [outer]);
+    // Index 1, dispatch and collection 2, frames 4, lookups 7, scopes 2, writes 24.
+    assert_eq!(single.usage().work, 40);
+    let mut both = budget();
+    assert_eq!(digests(&inputs, &mut both)?, [outer, inner]);
+    assert_eq!(both.usage().nodes, 3);
+    // Index 6, dispatch and collection 4, frames 5, kind checks 3, lookups 8,
+    // scopes 4, writes 30. Only the List and Bool reach the reference index.
+    assert_eq!(both.usage().work, 60);
+    Ok(())
 }
