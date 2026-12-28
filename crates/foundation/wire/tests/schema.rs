@@ -126,6 +126,26 @@ fn descriptors_preserve_fields_constraints_operations_and_identity() -> Result<(
 }
 
 #[test]
+fn descriptor_identity_is_independent_of_transmitted_declaration_order() -> Result<(), String> {
+    let registry = registry()?;
+    let original = sample();
+    let mut reordered = sample();
+    reordered.types.reverse();
+    let identity = original.reference(&mut budget()).map_err(error)?;
+    assert_eq!(identity, reordered.reference(&mut budget()).map_err(error)?);
+    let a = schema::encode(&original, &registry, &mut budget()).map_err(error)?;
+    let b = schema::encode(&reordered, &registry, &mut budget()).map_err(error)?;
+    // Descriptor fields are ordered NDF lists. Only declaration identity
+    // uses the canonical name order, independently of this transport order.
+    assert_ne!(a, b);
+    for (bytes, expected) in [(a, original), (b, reordered)] {
+        let decoded = schema::decode(&bytes, &identity, &registry, &mut budget()).map_err(error)?;
+        assert_eq!(decoded, expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn descriptors_reject_identity_mismatch_duplicates_and_stops() -> Result<(), String> {
     let registry = registry()?;
     let descriptor = sample();

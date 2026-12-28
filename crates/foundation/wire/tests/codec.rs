@@ -1,8 +1,8 @@
 use nepl3_core::{
     budget::{Budget, Limits, StopReason},
     schema::{
-        FieldDescriptor, NamedType, SchemaDescriptor, SchemaRegistry, TypeDescriptor, TypeRef,
-        TypeShape,
+        FieldDescriptor, NamedType, SchemaDescriptor, SchemaError, SchemaRegistry, TypeDescriptor,
+        TypeRef, TypeShape,
     },
     source::{Digest, SourceAdmission, SourceStore},
     value::{Integer, NdfValue, Rational, Record, SchemaRef, Variant},
@@ -227,6 +227,82 @@ fn limits_stop_with_typed_reasons_without_a_successful_partial_value() {
         decode(&[0x81, 0], &mut cancelled),
         Err(WireError::Stopped(StopReason::Cancelled))
     );
+}
+
+#[test]
+fn checked_containers_require_a_resolvable_element_type() -> TestResult {
+    let mut registry = SchemaRegistry::default();
+    registry
+        .finalize(&mut budget())
+        .map_err(|e| format!("{e:?}"))?;
+    let unknown = || {
+        TypeDescriptor::Named(TypeRef {
+            package: "absent".into(),
+            revision: 1,
+            name: "Item".into(),
+        })
+    };
+    // The NDF tags for None and an empty List carry no element type. The
+    // expected type is an independent input to both checked boundaries.
+    for (wire, ty) in [
+        ("8108", TypeDescriptor::Option(Box::new(unknown()))),
+        ("820780", TypeDescriptor::List(Box::new(unknown()))),
+        (
+            "8209820780",
+            TypeDescriptor::Option(Box::new(TypeDescriptor::List(Box::new(unknown())))),
+        ),
+    ] {
+        let bytes = hex(wire)?;
+        let value = decode(&bytes, &mut budget()).map_err(|e| format!("{e:?}"))?;
+        let error = WireError::Schema(SchemaError::UnknownSchema);
+        assert_eq!(
+            encode_checked(&value, &ty, &registry, &mut budget()).err(),
+            Some(error.clone())
+        );
+        assert_eq!(
+            decode_checked(&bytes, &ty, &registry, &mut budget()).err(),
+            Some(error)
+        );
+    }
+    let bytes = hex("8209820780")?;
+    for element in [
+        TypeDescriptor::U64,
+        TypeDescriptor::Text,
+        TypeDescriptor::TypedValue,
+    ] {
+        let ty = TypeDescriptor::Option(Box::new(TypeDescriptor::List(Box::new(element))));
+        let value =
+            decode_checked(&bytes, &ty, &registry, &mut budget()).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(
+            encode_checked(value.value(), &ty, &registry, &mut budget()),
+            Ok(bytes.clone())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn rational_denominators_are_unsigned_big_endian_magnitudes() -> TestResult {
+    // A CBOR byte string has no intrinsic byte order. 01 02 represents
+    // 258 here, while reversing the payload represents 513.
+    for (denominator, payload) in [
+        (1_u64, "4101"),
+        (256, "420100"),
+        (258, "420102"),
+        (513, "420201"),
+        (65_536, "43010000"),
+    ] {
+        let bytes = hex(&format!("83048303f54101{payload}"))?;
+        let value = decode(&bytes, &mut budget()).map_err(|e| format!("{e:?}"))?;
+        let NdfValue::Rational(number) = &value else {
+            return Err("expected a rational".into());
+        };
+        assert_eq!(number.numerator(), &Integer::from(-1_i64));
+        assert_eq!(number.denominator(), &denominator.into());
+        assert_eq!(encode(&value, &mut budget()), Ok(bytes));
+    }
+    assert!(decode(&hex("83048303f5410143000102")?, &mut budget()).is_err());
+    Ok(())
 }
 
 #[test]

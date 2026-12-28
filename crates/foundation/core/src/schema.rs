@@ -38,6 +38,16 @@ pub enum TypeDescriptor {
     Named(TypeRef),
 }
 impl TypeDescriptor {
+    /// An Invoke payload is a Record or Variant. A named descriptor also
+    /// fixes its identity. The two intrinsic supertypes accept either shape.
+    pub(crate) fn typed_target(&self) -> Result<Option<&TypeRef>, SchemaError> {
+        match self {
+            Self::Named(reference) => Ok(Some(reference)),
+            Self::TypedValue | Self::NdfValue => Ok(None),
+            _ => Err(SchemaError::WrongType),
+        }
+    }
+
     /// Accounts for copied boxes, the iterative clone stack, and symbolic-name payloads.
     pub fn clone_with_budget(&self, budget: &mut Budget) -> Result<Self, StopReason> {
         let mut ty = self;
@@ -483,6 +493,13 @@ pub struct SchemaRegistry {
     schemas: Vec<(SchemaRef, SchemaDescriptor)>,
     finalized: bool,
 }
+/// Standalone types arrive with a value. A field's type has already been
+/// resolved when finalizing the registry that owns the field.
+enum Expected<'a> {
+    Standalone(&'a TypeDescriptor),
+    Field(&'a FieldDescriptor),
+}
+
 impl SchemaRegistry {
     pub fn selected(&self, package: &str, revision: u64) -> Option<&SchemaRef> {
         self.schemas
@@ -524,27 +541,22 @@ impl SchemaRegistry {
     ) -> Result<(), SchemaError> {
         budget.poll()?;
         self.validate_type(expected, budget)?;
-        match expected {
-            TypeDescriptor::NdfValue | TypeDescriptor::TypedValue => (),
-            TypeDescriptor::Named(named) => {
-                let (schema, name) = match value {
-                    crate::value::TypedValue::Record(v) => (&v.schema, &v.kind),
-                    crate::value::TypedValue::Variant(v) => (&v.schema, &v.type_name),
-                };
-                budget.charge(
-                    Resource::Work,
-                    (schema.package.len() + named.package.len() + name.len() + named.name.len())
-                        as u64
-                        + 1,
-                )?;
-                if schema.package != named.package
-                    || schema.revision != named.revision
-                    || name != &named.name
-                {
-                    return Err(SchemaError::WrongType);
-                }
+        if let Some(named) = expected.typed_target()? {
+            let (schema, name) = match value {
+                crate::value::TypedValue::Record(v) => (&v.schema, &v.kind),
+                crate::value::TypedValue::Variant(v) => (&v.schema, &v.type_name),
+            };
+            budget.charge(
+                Resource::Work,
+                (schema.package.len() + named.package.len() + name.len() + named.name.len()) as u64
+                    + 1,
+            )?;
+            if schema.package != named.package
+                || schema.revision != named.revision
+                || name != &named.name
+            {
+                return Err(SchemaError::WrongType);
             }
-            _ => return Err(SchemaError::WrongType),
         }
         self.validate_typed(value, budget)
     }
@@ -583,7 +595,7 @@ impl SchemaRegistry {
         budget.charge(Resource::Nodes, 1)?;
         budget.with_depth(|budget| {
             for (field, value) in fields.iter().zip(values) {
-                self.validate(&field.ty, value, budget)?;
+                self.validate_value(Expected::Field(field), value, budget)?;
             }
             Ok(())
         })
@@ -675,8 +687,15 @@ impl SchemaRegistry {
         if !self.finalized {
             return Err(SchemaError::Unfinalized);
         }
-        let mut ty = ty;
-        let mut depth = 1u64;
+        self.validate_type_at(ty, 1, budget)
+    }
+
+    fn validate_type_at(
+        &self,
+        mut ty: &TypeDescriptor,
+        mut depth: u64,
+        budget: &mut Budget,
+    ) -> Result<(), SchemaError> {
         loop {
             budget.observe_depth(depth)?;
             budget.charge(Resource::Work, 1)?;
@@ -898,6 +917,9 @@ impl SchemaRegistry {
     /// Success returns structural evidence borrowing the original value; no
     /// domain semantics or cross-field invariants are established. Validation
     /// visits children in forward depth-first order without recursive calls.
+    /// If the first path ends at an absent optional value or an empty list,
+    /// validation also resolves the remaining standalone element type. Its
+    /// Work and depth are charged once without inventing value nodes.
     /// Each sibling's Work admission precedes child Nodes/depth checks. A failed
     /// call retains already charged usage and never clears an existing stop.
     ///
@@ -945,10 +967,26 @@ impl SchemaRegistry {
         if !self.finalized {
             return Err(SchemaError::Unfinalized);
         }
+        self.validate_value(Expected::Standalone(expected), value, budget)
+    }
+
+    fn validate_value<'a>(
+        &self,
+        expected: Expected<'_>,
+        value: &'a NdfValue,
+        budget: &mut Budget,
+    ) -> Result<StructuralValue<'a>, SchemaError> {
+        let (expected, mut first_path) = match expected {
+            Expected::Standalone(ty) => (ty, true),
+            Expected::Field(field) => (&field.ty, false),
+        };
         budget.charge(Resource::Work, 1)?;
         let mut pending =
             frontier::Frontier::new(Siblings::uniform(expected, core::slice::from_ref(value), 1));
         let mut definitions = lookup::Definitions::new(self);
+        // The caller's type is a unary chain up to a scalar or named type.
+        // A populated first path checks that chain during ordinary traversal.
+        // Field types beyond a named definition were checked at finalization.
         while let Some(group) = pending.pop() {
             let Some((ty, value, depth, rest)) = group.split_first()? else {
                 continue;
@@ -961,6 +999,18 @@ impl SchemaRegistry {
             budget.charge(Resource::Nodes, 1)?;
             budget.observe_depth(depth)?;
             let next_depth = depth.checked_add(1).ok_or(StopReason::DepthLimit)?;
+            if first_path {
+                first_path = match (ty, value) {
+                    (TypeDescriptor::Option(_), NdfValue::Some(_)) => true,
+                    (TypeDescriptor::List(_), NdfValue::List(xs)) if !xs.is_empty() => true,
+                    (TypeDescriptor::Option(inner), NdfValue::None)
+                    | (TypeDescriptor::List(inner), NdfValue::List(_)) => {
+                        self.validate_type_at(inner, next_depth, budget)?;
+                        false
+                    }
+                    _ => false,
+                };
+            }
             match (ty, value) {
                 (
                     TypeDescriptor::NdfValue

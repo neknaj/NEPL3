@@ -175,9 +175,18 @@ pub(super) fn check(model: &Value, contracts: &Value) -> Result<()> {
                     references(fields, &format!("{name}/{variant}"), names)?;
                 }
             } else if let Some(union) = shape.get("union") {
-                for target in union.as_object().ok_or("union must be a map")?.values() {
-                    TypeExpr::parse(target.as_str().ok_or("union target must be a type")?)?
-                        .resolve(names)?;
+                // A union selects a record declaration. A type expression
+                // valid in a field need not name an ordered record payload.
+                for (variant, target) in union.as_object().ok_or("union must be a map")? {
+                    let target = target.as_str().ok_or("union target must be a type")?;
+                    let record = model["types"][target]["record"].is_array()
+                        || contracts["records"][target]["fields"].is_array();
+                    if !names.contains(target) || !record {
+                        return Err(format!(
+                            "{name}/{variant}: expected a declared record, found {target}"
+                        )
+                        .into());
+                    }
                 }
             } else {
                 return Err(format!("{name}: type has no structural descriptor").into());
@@ -248,6 +257,34 @@ mod tests {
         let mut contracts = contracts;
         contracts["records"]["UnitHolder"] = json!({"fields":[["value", "Unit"]]});
         check(&model, &contracts)
+    }
+
+    #[test]
+    fn union_targets_must_resolve_to_records() -> Result<()> {
+        let (mut model, contracts) = documents()?;
+        for target in ["Doc:NoText", "Span"] {
+            model["types"]["TestUnion"] = json!({"union":{"Case":target}});
+            check(&model, &contracts)?;
+        }
+        for target in [
+            "Text",
+            "List<Text>",
+            "Doc/Inline",
+            "TypedValue",
+            "Origin",
+            "TestUnion",
+        ] {
+            model["types"]["TestUnion"] = json!({"union":{"Case":target}});
+            let Err(error) = check(&model, &contracts) else {
+                return Err(format!("accepted non-record union target {target}").into());
+            };
+            let message = error.to_string();
+            assert!(
+                message.contains("TestUnion/Case") && message.contains(target),
+                "{message}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

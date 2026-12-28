@@ -123,6 +123,13 @@ fn fixture_with_input(
         revision: 1,
         name: "Output".into(),
     });
+    fixture_with_signature(input, output)
+}
+
+fn fixture_with_signature(
+    input: TypeDescriptor,
+    output: TypeDescriptor,
+) -> Result<(SchemaRegistry, OperationRef, TypedValue), String> {
     let descriptor = SchemaDescriptor {
         package: "test.result".into(),
         revision: 1,
@@ -168,6 +175,48 @@ fn fixture_with_input(
             fields: vec![NdfValue::U64(42)],
         }),
     ))
+}
+
+#[test]
+fn invoke_requires_a_representable_result_before_dispatch() -> Result<(), String> {
+    use nepl3_core::operation::{Invoke, request::InputValidationError as E};
+    // A descriptor may describe an operation outside the Invoke protocol.
+    // Reject impossible results before any operation body can run.
+    for (output, admissible) in [
+        (TypeDescriptor::NdfValue, true),
+        (TypeDescriptor::TypedValue, true),
+        (TypeDescriptor::NdfScalar, false),
+        (TypeDescriptor::Text, false),
+        (
+            TypeDescriptor::Option(Box::new(TypeDescriptor::TypedValue)),
+            false,
+        ),
+        (
+            TypeDescriptor::List(Box::new(TypeDescriptor::TypedValue)),
+            false,
+        ),
+    ] {
+        let (registry, operation, value) =
+            fixture_with_signature(TypeDescriptor::TypedValue, output)?;
+        let call = Invoke {
+            request_id: 1,
+            operation: operation.clone(),
+            input: value.clone(),
+            environment: value,
+            sources: vec![],
+            resources: vec![],
+            limits: budget().limits(),
+        };
+        assert_eq!(
+            call.validate_input(&operation, &registry, &mut budget()),
+            if admissible {
+                Ok(())
+            } else {
+                Err(E::Schema(SchemaError::WrongType))
+            }
+        );
+    }
+    Ok(())
 }
 
 #[test]

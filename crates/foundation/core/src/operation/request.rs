@@ -25,7 +25,8 @@ impl From<SchemaError> for InputValidationError {
     }
 }
 impl Invoke {
-    /// Check the saved dispatch selection and the descriptor's input contract.
+    /// Check the saved dispatch selection, the input contract and whether the
+    /// declared result can be carried by a successful Invoke reply.
     /// Environment receives structural schema validation; its domain semantics,
     /// capability grants, source/resource admission and request lifetime belong
     /// to the host. This method neither executes a callback nor trusts supplied
@@ -62,6 +63,9 @@ impl Invoke {
             )?;
             if candidate.name == selected.name {
                 registry.validate_typed_as(&candidate.input, &self.input, budget)?;
+                // Finalization has resolved every named output. Check the
+                // transport shape before executing an operation with effects.
+                candidate.output.typed_target()?;
                 registry.validate_typed(&self.environment, budget)?;
                 return Ok(());
             }
