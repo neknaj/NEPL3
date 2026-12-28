@@ -7,7 +7,10 @@ import tempfile
 import unittest
 
 from tools.emulators.browser.mirrors import (
+    ARCHIVES,
+    EC2_MIRRORS,
     MirrorConfigurationError,
+    PRIMARY_EC2_MIRRORS,
     PRIMARY_MIRRORS,
     RUNNER_MIRRORS,
     prefer_primary,
@@ -15,8 +18,7 @@ from tools.emulators.browser.mirrors import (
 )
 
 
-@unittest.skipUnless(sys.platform == "linux", "Ubuntu runner-only file operation")
-class MirrorTests(unittest.TestCase):
+class MirrorContentTests(unittest.TestCase):
     def test_only_existing_priorities_change(self) -> None:
         result = prefer_primary(RUNNER_MIRRORS)
         self.assertEqual(
@@ -36,6 +38,53 @@ class MirrorTests(unittest.TestCase):
     def test_idempotent(self) -> None:
         self.assertEqual(prefer_primary(PRIMARY_MIRRORS), PRIMARY_MIRRORS)
 
+    def test_ec2_only_swaps_two_priorities(self) -> None:
+        source = (
+            b"http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+            b"https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+            b"https://security.ubuntu.com/ubuntu/\tpriority:3\n"
+        )
+        self.assertEqual(source, EC2_MIRRORS)
+        result = prefer_primary(source)
+        self.assertEqual(
+            result,
+            b"http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:2\n"
+            b"https://archive.ubuntu.com/ubuntu/\tpriority:1\n"
+            b"https://security.ubuntu.com/ubuntu/\tpriority:3\n",
+        )
+        self.assertEqual(prefer_primary(result), result)
+
+    def test_existing_archive_pair_needs_no_edit(self) -> None:
+        source = (
+            b"https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+            b"https://security.ubuntu.com/ubuntu/\tpriority:3\n"
+        )
+        self.assertEqual(prefer_primary(source), source)
+
+    def test_only_exact_image_lists_are_recognized(self) -> None:
+        for data in (
+            ARCHIVES[:-1],
+            EC2_MIRRORS.replace(b"us-east-2", b"us-east-1"),
+            EC2_MIRRORS + b" ",
+            PRIMARY_EC2_MIRRORS.replace(b"priority:3", b"priority:2"),
+        ):
+            with self.subTest(data=data), self.assertRaises(MirrorConfigurationError):
+                _ = prefer_primary(data)
+
+
+@unittest.skipUnless(sys.platform == "linux", "Ubuntu runner-only file operation")
+class MirrorTests(unittest.TestCase):
+    def test_ec2_list_and_unmodified_pair(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mirrors.txt"
+            _ = path.write_bytes(EC2_MIRRORS)
+            self.assertTrue(update(path))
+            self.assertEqual(path.read_bytes(), PRIMARY_EC2_MIRRORS)
+            self.assertFalse(update(path))
+            _ = path.write_bytes(ARCHIVES)
+            self.assertFalse(update(path))
+            self.assertEqual(path.read_bytes(), ARCHIVES)
+
     def test_unknown_lists_rejected_without_writes(self) -> None:
         invalid = [
             b"",
@@ -43,6 +92,7 @@ class MirrorTests(unittest.TestCase):
             RUNNER_MIRRORS.replace(b"archive.ubuntu.com/", b"archive.ubuntu.com.evil/"),
             RUNNER_MIRRORS.replace(b"priority:1", b"priority:9"),
             RUNNER_MIRRORS[:-1],
+            EC2_MIRRORS + b"x",
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mirrors.txt"
