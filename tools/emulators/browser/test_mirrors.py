@@ -46,12 +46,12 @@ class MirrorContentTests(unittest.TestCase):
         )
         self.assertEqual(source, EC2_MIRRORS)
         result = prefer_primary(source)
-        self.assertEqual(
-            result,
+        expected = (
             b"http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:2\n"
             b"https://archive.ubuntu.com/ubuntu/\tpriority:1\n"
-            b"https://security.ubuntu.com/ubuntu/\tpriority:3\n",
+            b"https://security.ubuntu.com/ubuntu/\tpriority:3\n"
         )
+        self.assertEqual(result, expected)
         self.assertEqual(prefer_primary(result), result)
 
     def test_existing_archive_pair_needs_no_edit(self) -> None:
