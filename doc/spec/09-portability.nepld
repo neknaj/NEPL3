@@ -24,6 +24,9 @@ body
     cons paragraph
       cons "NDFは、[本仕様/ほんしよう]の[型付/かたつ]き[値/あたい]をCBORで[表現/ひょうげん]する[符号化/ふごうか]profileである。"
       cons "RFC 8949のdefinite lengthと、[整数/せいすう]・[長/なが]さの[最短表現/さいたんひょうげん]を[要求/ようきゅう]する。"
+      cons "NDF/1の[単独/たんどく]の[値/あたい]を[復号/ふくごう]するときは、[入力/にゅうりょく]の[全体/ぜんたい]が[一/ひと]つの[値/あたい]を[表/あらわ]すことを[要求/ようきゅう]する。"
+      cons "[配列/はいれつ]の[要素数/ようそすう]は[要素/ようそ]より[先/さき]に[記録/きろく]する。"
+      cons "[一/ひと]つのNDF[値/あたい]を[表/あらわ]す[配列/はいれつ]では、[先頭/せんとう]の[要素/ようそ]が[型/かた]を[識別/しきべつ]するタグである。"
       cons "NDFで[許可/きょか]する[値/あたい]と[表現/ひょうげん]は、[本節/ほんせつ]のtag[表/ひょう]で[定義/ていぎ]する。"
       cons "map、float、NaN、CBOR tag、null、indefinite lengthの[使用/しよう]は[禁止/きんし]する。" nil
     cons paragraph
@@ -65,7 +68,9 @@ body
       cons "naturalは、tag3の[値/あたい]にnonnegativeを[要求/ようきゅう]するfield[制約/せいやく]である。"
       cons "integerのmagnitudeはbig-endianとし、[先頭/せんとう]のzero byteを[禁止/きんし]する。"
       cons "zeroは、[空/から]のmagnitudeとnegative=falseで[表/あらわ]す。"
-      cons "rationalのdenominatorは[正/せい]とし、[先頭/せんとう]のzero byteを[禁止/きんし]する。"
+      cons "Rationalの[分母/ぶんぼ]は[正/せい]の[整数/せいすう]である。"
+      cons "[分母/ぶんぼ]を[符号/ふごう]なしのビッグエンディアンで[表/あらわ]し、[空/から]のバイト[列/れつ]と[先頭/せんとう]のゼロバイトを[禁止/きんし]する。"
+      cons "[例/たと]えば[分母/ぶんぼ]が258なら、CBORのバイト[列/れつ]の[長/なが]さを[含/ふく]めて16[進表記/しんひょうき]で42 01 02となる。"
       cons "[分子/ぶんし]と[分母/ぶんぼ]はgcd=1を[満/み]たし、[分子/ぶんし]がzeroの[場合/ばあい]はdenominator=1とする。" nil
     cons paragraph
       cons "NodeId/EntityId[等/など]は[公開/こうかい]record[内/ない]のindexとしてencodeし、[同/おな]じbundleに[対応/たいおう]するtableとschemaを[含/ふく]める。"
@@ -102,7 +107,8 @@ body
       nil
     cons section references "2.2 descriptorの[型参照検査/かたさんしょうけんさ]と[残/のこ]る[契約/けいやく]" body
       cons paragraph
-        cons sentence cons text "fieldとunion" cons ruby text "参照" text "さんしょう" cons text "の" cons ruby text "型式" text "かたしき" cons text "は " cons code "Name | List<Type> | Option<Type>" cons text " とする。" nil
+        cons sentence cons text "fieldの" cons ruby text "型式" text "かたしき" cons text "は " cons code "Name | List<Type> | Option<Type>" cons text " とする。" nil
+        cons "unionの[各/かく]variantは、その[位置/いち]から[参照/さんしょう]できる[宣言/せんげん][済/ず]みのrecordの[名前/なまえ]を[直接/ちょくせつ][指定/してい]する。"
         cons sentence cons text "NameはASCII" cons ruby text "英字" text "えいじ" cons text "で" cons ruby text "始" text "はじ" cons text "まる" cons ruby text "英数字" text "えいすうじ" cons text "/underscoreのsegmentを " cons code ":" cons text " または " cons code "/" cons text " で" cons ruby text "接続" text "せつぞく" cons text "する。" nil
         cons "[空/くう]segment、[空白/くうはく]、[余分/よぶん]なtoken、[未宣言/みせんげん]のgeneric、[引数/ひきすう]の[過不足/かふそく]は[拒否/きょひ]する。"
         cons "List/Optionは[予約/よやく]された1[引数/ひきすう]constructorであり、[名義型/めいぎがた]として[宣言/せんげん]できない。"
@@ -140,6 +146,11 @@ body
         cons "[全/ぜん]packageを[登録後/とうろくご]にfinalizeし、[使用/しよう]されていないvariantやoperationも[含/ふく]むすべてのNamed[参照/さんしょう]を[解決/かいけつ]する。"
         cons "[相互参照/そうごさんしょう]する[型/かた]・packageの[登録/とうろく]は[許/ゆる]すが、finalize[前/まえ]の[値検査/あたいけんさ]・[実行/じっこう]は[拒否/きょひ]する。" nil
       cons paragraph
+        cons "SchemaDescriptorが[保持/ほじ]する[型/かた]、[操作/そうさ]、variant、[制約/せいやく]の[列/れつ]は、NDF/1では[与/あた]えられた[順序/じゅんじょ]を[保/たも]つ。"
+        cons "SchemaRefの[計算/けいさん]では、これらの[宣言順/せんげんじゅん]に[依存/いぞん]しない[正規形/せいきけい]を[使/つか]う。"
+        cons "[同/おな]じSchemaRefを[持/も]つ[記述/きじゅつ]でも、[宣言順/せんげんじゅん]が[異/こと]なれば[転送/てんそう]するバイト[列/れつ]は[異/こと]なる。"
+        cons "RecordとVariantのフィールドの[順序/じゅんじょ]は、どちらの[表現/ひょうげん]でも[型/かた]の[一部/いちぶ]である。" nil
+      cons paragraph
         cons sentence cons code "interfaces/foundation.json" cons text " はcontractsから " cons code "cargo run --locked -p nepl3-tools -- foundation --write" cons text " で" cons ruby text "生成" text "せいせい" cons text "する" cons ruby text "実際" text "じっさい" cons text "の " cons code "nepl3.foundation" cons text " descriptorである。" nil
         cons "build.rsから[生成/せいせい]せず、[通常/つうじょう]の[検査/けんさ]で[正本/せいほん]との[一致/いっち]とproduction core registryによる[登録/とうろく]・[参照閉包/さんしょうへいほう]を[検査/けんさ]する。"
         cons "[未完成/みかんせい]のoperation[説明表/せつめいひょう]を[実行可能/じっこうかのう]なoperationsへコピーしない。"
@@ -152,18 +163,28 @@ body
       cons paragraph
         cons "raw encode/decodeはNDF intrinsicのcanonical[性/せい]を[検査/けんさ]する。"
         cons "[公開操作/こうかいそうさ]の[境界/きょうかい]ではexpected TypeDescriptorとfinalize[済/ず]みregistryを[渡/わた]すchecked encode/decodeを[使/つか]い、[受信/じゅしん]したschema/kind/variant/field[型/がた]を[照合/しょうごう]する。"
+        cons "[空/から]のListとNoneは、[要素/ようそ]の[型/かた]を[示/しめ]す[情報/じょうほう]を[持/も]たない。"
+        cons "[要素/ようそ]が[存在/そんざい]しない[場合/ばあい]も、[検査/けんさ]に[渡/わた]した[期待型/きたいがた]に[含/ふく]まれるNamedの[参照先/さんしょうさき]をすべて[確認/かくにん]する。"
         cons "[得/え]られるStructuralValueは[構造検査/こうぞうけんさ]の[証明/しょうめい]であり、constraintsに[列挙/れっきょ]したsourceの[対応/たいおう]・[回路/かいろ]の[幅等/はばなど]の[意味検査/いみけんさ]を[代替/だいたい]しない。"
         cons "coreの[対応/たいおう]constructorまたはdomain[操作/そうさ]で[必要/ひつよう]な[不変条件/ふへんじょうけん]を[検査/けんさ]してから[使用/しよう]する。" nil
       nil
     nil
   cons section invocation "3. [操作呼出/そうさよびだ]し" body
     cons paragraph
-      cons "Callは、[一回/いっかい]の[操作要求/そうさようきゅう]を[表/あらわ]す。"
-      cons "requestId、OperationRef、input TypedRecord、sources/resources/environment、Limitsを[保持/ほじ]する。"
+      cons "Invokeは、[一回/いっかい]の[操作要求/そうさようきゅう]を[表/あらわ]す。"
+      cons "requestId、operation、input、environment、sources、resources、limitsをこの[順/じゅん]に[保持/ほじ]する。"
+      cons "operationの[型/かた]はOperationRef、inputとenvironmentの[型/かた]はTypedValueである。"
       cons "OperationRefは、package・revision・digestとoperation[名/めい]によって[呼出対象/よびだしたいしょう]を[識別/しきべつ]する。"
       cons "provider manifestは、[操作/そうさ]のinput/output schema、[必要/ひつよう]なcapability、[純粋性契約/じゅんすいせいけいやく]を[宣言/せんげん]する。" nil
     cons paragraph
-      cons "Replyは、[操作/そうさ]の[処理状態/しょりじょうたい]をComplete・Invalid・Stopped・Awaitのvariantで[表/あらわ]す。"
+      cons "Invokeの[入力/にゅうりょく]とCompleteの[結果/けっか]にはRecordかVariantを[使/つか]う。"
+      cons "InvalidとStoppedが[部分結果/ぶぶんけっか]を[返/かえ]すときも、[同/おな]じ[結果型/けっかがた]を[要求/ようきゅう]する。"
+      cons "[操作/そうさ]を[実行/じっこう]する[前/まえ]に、[呼出先/よびだしさき]の[署名/しょめい]が[入力/にゅうりょく]と[結果/けっか]の[両方/りょうほう]にこの[形式/けいしき]を[許/ゆる]すことを[確認/かくにん]する。"
+      cons "Namedは[指定/してい]した[型/かた]に[限/かぎ]り、TypedValueとNdfValueはRecordとVariantの[両方/りょうほう]を[許/ゆる]す。"
+      cons "[整数/せいすう]やListなどはRecordかVariantのフィールドとして[渡/わた]す。"
+      cons "[署名/しょめい]をSchemaDescriptorに[記録/きろく]できても、[呼出条件/よびだしじょうけん]を[満/み]たさない[操作/そうさ]はInvokeで[実行/じっこう]できない。" nil
+    cons paragraph
+      cons "OperationReplyは、[操作/そうさ]の[処理状態/しょりじょうたい]をComplete・Invalid・Stopped・Awaitのvariantで[表/あらわ]す。"
       cons "DiagnosticとEventは、それぞれ[専用/せんよう]のfieldに[格納/かくのう]する。"
       cons "[未対応/みたいおう]operationを[空/から]の[値/あたい]や[成功/せいこう]Unitで[返/かえ]さない。" nil
     cons paragraph
@@ -208,7 +229,8 @@ body
     cons paragraph
       cons "Rustの[各/かく]coreは[型付/かたつ]き[関数/かんすう]を[公開/こうかい]する。"
       cons "suiteの[登録時/とうろくじ]に、その[関数/かんすう]とOperationRefの[対応/たいおう]を[固定/こてい]する。"
-      cons "wire boundaryを[通/とお]る[場合/ばあい]に[限/かぎ]り、TypedRecordへの[変換/へんかん]とencode/decodeを[行/おこな]う。"
+      cons "[同一/どういつ]プロセス[内/ない]の[操作/そうさ]の[呼/よ]び[出/だ]しでは、TypedValueをメモリ[上/じょう]で[直接/ちょくせつ][渡/わた]せる。"
+      cons "[通信時/つうしんじ]には、[送信側/そうしんがわ]がNDF/1で[符号化/ふごうか]し、[受信側/じゅしんがわ]が[復号/ふくごう]する。"
       cons "native[経路/けいろ]のtoken[処理/しょり]には、Rustの[型付/かたつ]きAPIを[使用/しよう]する。" nil
     cons paragraph
       cons "[呼出/よびだ]し[元/もと]へ[渡/わた]すparse treeやsourceは[借用/しゃくよう]してよいが、そのborrow/lifetimeをoperation schemaへ[露出/ろしゅつ]しない。"
@@ -216,7 +238,10 @@ body
     nil
   cons section process "5. process provider" body
     cons paragraph
-      cons "apps/providerはstdin/stdoutの8byte unsigned big-endian length + NDF frameを[処理/しょり]する。"
+      cons "apps/providerは[標準入力/ひょうじゅんにゅうりょく]と[標準出力/ひょうじゅんしゅつりょく]でフレームを[送受信/そうじゅしん]する。"
+      cons "[各/かく]フレームは8バイトの[符号/ふごう]なしビッグエンディアンの[長/なが]さと、NDF/1で[表/あらわ]した[一/ひと]つのProviderFrameからなる。"
+      cons "[先頭/せんとう]の[長/なが]さは[後続/こうぞく]のProviderFrameのバイト[数/すう]を[表/あらわ]す。"
+      cons "[受信時/じゅしんじ]のSourceBytesと[送信時/そうしんじ]のOutputBytesには[先頭/せんとう]の8バイトも[含/ふく]める。"
       cons "[最大/さいだい]frame[長/ちょう]をLimitsで[検査/けんさ]する。"
       cons "stdoutへlogを[書/か]かない。"
       cons "[失敗診断/しっぱいしんだん]はReplyに[格納/かくのう]し、hostの[運用/うんよう]ログはstderrへ[出力/しゅつりょく]する。" nil

@@ -1304,9 +1304,10 @@ fn legacy_resolver_retains_usage_and_commits_current_schema() -> Result<(), Stri
     let plan = nepl3_doc_core::pages::resolve(&set, &r, &mut c, &mut budget)
         .map_err(err)?
         .into_plan();
-    // Measured independently on pre-refactor bd5220de with the identical fixture
-    // and fresh codec/admission. Usage constants protect the legacy execution
-    // cost; the schema-bound identity is checked independently below.
+    // Baseline measured on bd5220de with this fixture and fresh codec/admission.
+    // Validating the empty sources list visits its Named item type once. The
+    // descriptor lookup costs 1 + 16 + 16 + 9 and the five comparisons for
+    // SourceContent cost 4 + 22 + 7 + 7 + 40. No element is materialized.
     let u = budget.usage();
     assert_eq!(
         (
@@ -1320,7 +1321,9 @@ fn legacy_resolver_retains_usage_and_commits_current_schema() -> Result<(), Stri
         (21, 17, 453, 256, 0, 0)
     );
     #[cfg(target_has_atomic = "ptr")]
-    assert_eq!(u.work, 35591);
+    // Two requests and 141 visits test the kind set. Of these visits, 99
+    // skip both a two-step search and a terminal probe.
+    assert_eq!(u.work, 35_591 + 1 + 42 + 80 + 2 + 141 - 99 * 3);
     #[cfg(all(target_pointer_width = "64", target_has_atomic = "ptr"))]
     assert_eq!(u.allocation_units, 27254);
     // Adding the explicit Sentence slot changes the Doc descriptor digest.

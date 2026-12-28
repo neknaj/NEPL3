@@ -1706,5 +1706,7 @@ fn imported_origin_cursor_reuses_only_the_same_scoped_snapshot() -> Result<(), O
     Ok(())
 }
 
+#[path = "structure/empty.rs"]
+mod empty;
 #[path = "structure/lookup.rs"]
 mod lookup;

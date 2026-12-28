@@ -405,11 +405,11 @@ body cons section developmentGuide "[開発/かいはつ]と[検査/けんさ]" 
       cons "[導入/どうにゅう]の[失敗/しっぱい]・[取消/とりけし]・[期限超過/きげんちょうか]を[成功扱/せいこうあつか]いにせず、qualityはdoc-browserのsuccessを[必須/ひっす]とする。"
       cons "[検証/けんしょう]を[省略/しょうりゃく]して[成功/せいこう]にしない。"
       cons "[各段階/かくだんかい]の[開始/かいし]・[終了/しゅうりょう]・[結果/けっか]はActionsのstep[記録/きろく]とlogで[確認/かくにん]する。"
-      cons "CIではrunner imageが[既/すで]に[設定/せってい]している3[個/こ]のUbuntu archive mirror[候補/こうほ]のpriorityだけを[変更/へんこう]し、HTTPSの[公式/こうしき]primary archiveをAzure mirrorより[優先/ゆうせん]する。"
+      cons "CIはAzure・AWSのUbuntu mirrorより[公式/こうしき]HTTPS archiveを[優先/ゆうせん]し、archiveとsecurityだけなら[順序/じゅんじょ]を[保/たも]つ。"
       cons "[既知/きち]のmirror listとの[完全一致/かんぜんいっち]を[検査/けんさ]し、[未知/みち]の[内容/ないよう]・symlink・[非通常/ひつうじょう]fileは[変更/へんこう]せず[失敗/しっぱい]させる。"
       cons "[候補/こうほ]URI、suite、component、[署名鍵/しょめいかぎ]、APTの[検証設定/けんしょうせってい]は[追加/ついか]・[削除/さくじょ]・[変更/へんこう]しない。"
       cons "これは[取得経路/しゅとくけいろ]の[優先順位/ゆうせんじゅんい]であり、[通信速度/つうしんそくど]の[保証/ほしょう]ではない。"
-      cons sentence cons ruby text "根拠" text "こんきょ" cons text "は" cons link external "https://github.com/actions/runner-images/blob/ubuntu24/20261012.334/images/ubuntu/scripts/build/configure-apt-sources.sh" concat cons text "runner imageの" cons ruby text "設定" text "せってい" nil cons text "と" cons link external "https://documentation.ubuntu.com/security/software-integrity/archive-verification/" concat cons text "Ubuntuのarchive" cons ruby text "検証方式" text "けんしょうほうしき" nil cons text "を" cons ruby text "参照" text "さんしょう" cons text "する。" nil
+      cons sentence cons ruby text "根拠" text "こんきょ" cons text "は" cons link external "https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/scripts/build/configure-apt-sources.sh" concat cons text "runner imageの" cons ruby text "設定" text "せってい" nil cons text "と" cons link external "https://documentation.ubuntu.com/security/software-integrity/archive-verification/" concat cons text "Ubuntuのarchive" cons ruby text "検証方式" text "けんしょうほうしき" nil cons text "を" cons ruby text "参照" text "さんしょう" cons text "する。" nil
       cons sentence cons text "PowerShellで" cons ruby text "実行" text "じっこう" cons text "ログを" cons ruby text "保存" text "ほぞん" cons text "する" cons ruby text "際" text "さい" cons text "は、" cons ref local concat cons text "ローカル" cons ruby text "環境" text "かんきょう" nil cons text "のUTF-8の" cons ruby text "指針" text "ししん" cons text "に" cons ruby text "従" text "したが" cons text "ってください。" nil
       nil
     nil
@@ -830,12 +830,12 @@ cons section canonicalBoundary "[正本/せいほん]と[観測記録/かんそ�
       nil
     cons section digestRequestLookup "Digest request lookup probes" body
       cons paragraph
-        cons "A batch node visit finds the first matching immutable-reference request with one charged lower-bound search, then scans equal requests in their existing order. "
-        cons "Every run candidate and one terminal probe are charged, including end-of-index; completed requests consume the probe but do not restart hashes. "
-        cons "This replaces a second binary search without tying Usage to address rank. "
-        cons "The domain, encoding, active hash scopes, insertion shifts and request-order results are unchanged. "
-        cons "Direct regressions cover missing addresses and duplicate runs at different ranks, all short Work ceilings, sticky stops and completed matches. "
-        cons "No universal CPU speedup is claimed for duplicate-heavy inputs; the deterministic Work change and actual encoding/hash outputs are separate measurements." nil
+        cons "Multi-request batches collect requested NDF kinds at one Work unit per request and node. "
+        cons "Absent kinds skip lookup, preserving child visits, encoding and enclosing hashes. "
+        cons "Single requests omit the batch-local set, which adds work if all kinds match. "
+        cons "One charged lower-bound search precedes an ordered scan of equal references. "
+        cons "Lookup skips completed matches but charges every probe, including the last at index end. "
+        cons "Tests cover duplicates, absent references, rank-independent costs, sticky stops and every short Work limit." nil
       nil
     cons section guestMappingScope "PageSet guest digest の mapping scope [回帰確認/かいきかくにん]（2026-10-10）" body
       cons paragraph

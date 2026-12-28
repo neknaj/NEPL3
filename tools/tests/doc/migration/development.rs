@@ -276,7 +276,7 @@ fn development_draft_existing_commands_match_current_source() -> Result<(), Stri
             assert_eq!((expected.len(), actual.len()), (13, 13));
             assert_eq!(actual, expected);
             // The unchanged 255M cumulative text allowance fits this slice:
-            // 254,325,670 Work for preparation, 254,914,268 for all parity.
+            // 253,420,335 Work for preparation, 254,007,114 for all parity.
             // Keep the budget fixed before preparation;
             // no reset, memoization or production/default policy change.
             let mut b = Budget::new(Limits {
